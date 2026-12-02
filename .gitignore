@@ -1,0 +1,33 @@
+# Môi trường ảo
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Dữ liệu do ứng dụng sinh ra
+data/
+
+# File do ứng dụng sinh cho Power BI
+powerbi/*.pbids
+powerbi/measures.dax
+powerbi/theme_thoi_tiet.json
+powerbi/power_query.m
+
+# Đóng gói app
+build/
+dist/
+*.spec
+
+# Thông tin bí mật
+.env
+.streamlit/secrets.toml
+
+# IDE và hệ điều hành
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
