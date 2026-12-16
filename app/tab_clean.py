@@ -1,17 +1,19 @@
 """TAB 2 - CHUẨN BỊ DỮ LIỆU (app))."""
 import json
+from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
 import config
-from src import cleaner
+from src import cleaner, pipeline_state
 from app.widgets import BackgroundTask, DataTable, set_textbox
 
 class CleanTab(ctk.CTkFrame):
     def __init__(self, master):
         super().__init__(master, fg_color="transparent")
         self.df = None
+        self.version = None
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(3, weight=1)
 
@@ -20,7 +22,9 @@ class CleanTab(ctk.CTkFrame):
         top.grid(row=0, column=0, sticky="ew")
         self.run_button = ctk.CTkButton(top, text=" Làm sạch dữ liệu", height=36, command=self.start_clean)
         self.run_button.pack(side="left")
-        ctk.CTkButton(top, text=" Xuất CSV...", height=36, fg_color="gray", command=self.export_csv).pack(side="left", padx=8)
+        self.export_button = ctk.CTkButton(top, text=" Xuất CSV...", height=36, fg_color="gray",
+                                         command=self.export_csv, state="disabled")
+        self.export_button.pack(side="left", padx=8)
         self.period_label = ctk.CTkLabel(top, text="")
         self.period_label.pack(side="left", padx=12)
 
@@ -69,21 +73,35 @@ class CleanTab(ctk.CTkFrame):
 
         def on_error(error):
             self.run_button.configure(state="normal", text=" Làm sạch dữ liệu")
+            self.refresh()
             messagebox.showerror("Lỗi khi làm sạch", str(error))
 
         BackgroundTask(self, task=lambda report: cleaner.run(), on_done=on_done, on_error=on_error).start()
 
     def refresh(self):
         """Đọc lại dữ liệu sạch và báo cáo từ file (nếu đã có)."""
-        if not config.CLEAN_FILE.exists():
+        self.version = pipeline_state.clean_version()
+        self.export_button.configure(state="normal" if self.version else "disabled")
+        try:
+            with open(config.QUALITY_FILE, encoding="utf-8") as f:
+                report = json.load(f)
+            self.df = cleaner.load_clean()
+        except (OSError, ValueError):
+            self.period_label.configure(text="Không đọc được dữ liệu sạch. Hãy chạy bước 2.")
+            self.export_button.configure(state="disabled")
+            self.version = None
+            self.df = None
+            self.table.clear()
+            set_textbox(self.report_box, "")
+            for label in self.card_values.values():
+                label.configure(text="–")
             return
-        with open(config.QUALITY_FILE, encoding="utf-8") as f:
-            report = json.load(f)
-        self.df = cleaner.load_clean()
 
         for key, label in self.card_values.items():
             label.configure(text=f"{report[key]:,}")
         self.period_label.configure(text=f"Khoảng thời gian: {report['tu_ngay']} - {report['den_ngay']}")
+        if not self.version:
+            self.period_label.configure(text=pipeline_state.STALE_CLEAN)
 
         def fmt(counts):
             """{'DoAm': 3, 'GioMax': 0} -> 'DoAm: 3' ; không có gì -> 'không có'."""
@@ -95,7 +113,10 @@ class CleanTab(ctk.CTkFrame):
                  "Giá trị ngoài khoảng hợp lý (đã loại): " + fmt(report["gia_tri_bat_thuong"])]
         set_textbox(self.report_box, "\n".join(lines))
 
-        self.city_menu.configure(values=["Tất cả"] + sorted(self.df["MaTP"].unique()))
+        choices = ["Tất cả"] + sorted(self.df["MaTP"].unique())
+        self.city_menu.configure(values=choices)
+        if self.city_menu.get() not in choices:
+            self.city_menu.set("Tất cả")
         self.apply_filter(self.city_menu.get())
 
     def apply_filter(self, city):
@@ -105,13 +126,20 @@ class CleanTab(ctk.CTkFrame):
         self.table.show(view)
 
     def export_csv(self):
-        if self.df is None:
-            messagebox.showinfo("Chưa có dữ liệu", "Hãy làm sạch dữ liệu trước.")
+        if not self.version or self.version != pipeline_state.clean_version():
+            self.refresh()
+            messagebox.showwarning("Dữ liệu đã thay đổi", "Kiểm tra lại dữ liệu ở bước 2 trước khi xuất.")
             return
         path = filedialog.asksaveasfilename(defaultextension=".csv", initialfile="weather_clean.csv",
                                             filetypes=[("CSV", "*.csv")])
         if path:   # người dùng bấm Huỷ thì path là chuỗi rỗng
-            self.df.to_csv(path, index=False, encoding="utf-8-sig")
+            try:
+                data = pipeline_state.download_file(config.CLEAN_FILE, self.version)
+                Path(path).write_bytes(data)
+            except (OSError, ValueError) as error:
+                self.refresh()
+                messagebox.showerror("Không thể xuất CSV", str(error))
+                return
             messagebox.showinfo("Đã lưu", path)
 
 if __name__ == "__main__":

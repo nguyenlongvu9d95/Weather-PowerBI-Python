@@ -6,7 +6,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 import config
-from src import cleaner, modeler
+from src import modeler, pipeline_state
 from app.widgets import ChartFrame, DataTable, set_textbox
 
 CHARTS = ["Nhiệt độ TB theo tháng", "Tổng lượng mưa theo thành phố", "Tỷ lệ nhóm thời tiết"]
@@ -20,7 +20,8 @@ class ModelTab(ctk.CTkFrame):
 
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.grid(row=0, column=0, columnspan=2, sticky="ew")
-        ctk.CTkButton(top, text=" Xây dựng mô hình & xuất file", height=36, command=self.build).pack(side="left")
+        self.build_button = ctk.CTkButton(top, text=" Xây dựng mô hình & xuất file", height=36, command=self.build)
+        self.build_button.pack(side="left")
         ctk.CTkButton(top, text=" Mở thư mục dữ liệu", height=36, fg_color="gray", command=self.open_folder).pack(side="left", padx=8)
 
         self.check_box = ctk.CTkTextbox(self, height=80)
@@ -52,20 +53,36 @@ class ModelTab(ctk.CTkFrame):
             messagebox.showwarning("Chưa có dữ liệu sạch", "Hãy làm sạch dữ liệu ở tab 2 trước.")
             return
         try:
-            tables = modeler.build_model(cleaner.load_clean())
-            messages = modeler.check_model(tables)
-            files = modeler.export(tables)
-        except PermissionError:
-            messagebox.showerror("Không ghi được file", "File Excel đang được mở ở chương trình khác. Hãy đóng nó rồi thử lại.")
+            messages, files = modeler.run()
+        except (OSError, ValueError, KeyError) as error:
+            self.refresh()
+            detail = str(error)
+            if isinstance(error, PermissionError):
+                detail = "Hãy đóng file Excel nếu đang mở và kiểm tra quyền ghi. " + detail
+            set_textbox(self.check_box, detail + "\n" + pipeline_state.model_warning())
+            messagebox.showerror("Không thể xuất mô hình", detail)
             return
         messages.append("Đã xuất: " + ", ".join(f.name for f in files))
-        set_textbox(self.check_box, "\n".join(messages))
         self.refresh()
+        set_textbox(self.check_box, "\n".join([pipeline_state.REFRESH, *messages]))
 
     def refresh(self):
+        self.build_button.configure(state="normal" if pipeline_state.clean_version() else "disabled")
+        warning = pipeline_state.model_warning()
+        set_textbox(self.check_box, warning or pipeline_state.REFRESH)
         if not config.MODEL_XLSX.exists():
+            self.tables = None
+            self.table.clear()
+            self.chart.clear()
             return
-        self.tables = modeler.load_model()
+        try:
+            self.tables = modeler.load_model()
+        except (OSError, ValueError) as error:
+            self.tables = None
+            self.table.clear()
+            self.chart.clear()
+            set_textbox(self.check_box, f"{warning}\nKhông đọc được mô hình. {error}")
+            return
         self.table_switch.set("Fact_ThoiTiet")
         self.show_table("Fact_ThoiTiet")
         self.draw_chart(self.chart_menu.get())

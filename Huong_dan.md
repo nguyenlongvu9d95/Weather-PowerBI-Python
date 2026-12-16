@@ -74,6 +74,7 @@ src/                Phần xử lý dữ liệu, dùng chung cho cả hai giao d
   collector.py        Bước 1: thu thập
   cleaner.py          Bước 2: làm sạch
   modeler.py          Bước 3: lược đồ sao
+  pipeline_state.py   Quản lý phiên bản và ghi kết quả của từng bước
   powerbi.py          Bước 4: sinh file cho Power BI
   pbi_query.py        Bước 5: truy vấn DAX
 views/              Các trang của bản web (trang chủ và 5 trang ứng với 5 bước)
@@ -108,7 +109,9 @@ Muốn thêm thành phố chỉ cần thêm một dòng vào danh sách thành p
 
 - Hàm `fetch_city` gọi Open-Meteo Historical Weather API cho một thành phố trong một khoảng ngày, nhận về JSON.
 - Nếu API báo lỗi 429 (gọi quá nhiều lần trong một phút), hàm tự chờ 60 giây rồi thử lại, tối đa 3 lần.
-- Hàm `collect` lặp qua các thành phố được chọn, lưu mỗi thành phố thành một file `data/raw/<mã>.json`, nghỉ 0,5 giây giữa hai lần gọi để không làm quá tải API. Trước khi thu thập, các file JSON cũ bị xoá để không lẫn dữ liệu cũ.
+- Hàm `collect` tải từng thành phố vào thư mục tạm, nghỉ 0,5 giây giữa các lần gọi. Ứng dụng kiểm tra `daily.time` theo lịch yêu cầu và độ dài của 9 mảng dữ liệu. Từng giá trị đo có thể trống để bước 2 xử lý.
+- Nếu không có phản hồi hợp lệ, dữ liệu hiện hành được giữ nguyên. Nếu tải thành công một phần, chỉ JSON mới hợp lệ được đưa vào `data/raw/`. Bản trước đó được giữ trong `data/raw_previous/` đến lần đổi đợt tiếp theo.
+- Để khôi phục thủ công, đóng cả hai giao diện, sao lưu JSON hiện hành ra ngoài, rồi thay toàn bộ JSON trong `data/raw/` bằng bản sao từ `data/raw_previous/`. Chạy lại bước 2 và 3.
 - Hàm nhận một tham số `on_progress` để báo tiến độ ra giao diện (web hoặc app tự quyết cách hiển thị).
 
 Giới hạn của API miễn phí: 600 lượt mỗi phút, 5.000 lượt mỗi giờ, 10.000 lượt mỗi ngày. Lấy nhiều năm thì mỗi thành phố tính thành nhiều lượt, nên lấy 4 năm cho 9 thành phố có thể mất 1 đến 2 phút.
@@ -126,7 +129,7 @@ Hàm `clean` làm sạch theo 8 bước:
 3. Đổi đơn vị thời gian nắng từ giây sang giờ.
 4. Xoá dòng trùng (cùng thành phố, cùng ngày).
 5. Giá trị nằm ngoài khoảng hợp lý (ví dụ độ ẩm lớn hơn 100) bị coi là thiếu.
-6. Xử lý giá trị thiếu: lượng mưa và số giờ mưa thiếu thì coi là 0; các cột khác nội suy theo thời gian, làm riêng cho từng thành phố; mã thời tiết thiếu thì lấy giá trị ngày trước đó.
+6. Lượng mưa và số giờ mưa thiếu được tính bằng 0. Các số đo khác được nội suy theo thời gian trong mỗi thành phố. Mã thời tiết được điền từ mã trước đó hoặc mã tiếp theo nếu thiếu ở đầu chuỗi. Nếu cả thành phố thiếu mã, ứng dụng nêu tên thành phố, dừng làm sạch và giữ nguyên CSV cùng báo cáo chất lượng trước đó.
 7. Tạo cột mới: biên độ nhiệt (cao nhất trừ thấp nhất) và cột ngày mưa (1 là có mưa, 0 là không).
 8. Làm tròn số cho gọn.
 
@@ -141,7 +144,13 @@ Tách bảng dữ liệu sạch thành 4 bảng theo mô hình lược đồ sao
 - `Dim_ThanhPho` (bảng chiều thành phố): mã, tên, vùng, vĩ độ, kinh độ, độ cao.
 - `Dim_ThoiTiet` (bảng chiều thời tiết): mã WMO, mô tả, nhóm thời tiết.
 
-Hàm `export` xuất 4 bảng ra 4 file CSV và một file Excel `data/model/weather_model.xlsx` có 4 sheet. Power BI sẽ đọc file Excel này. Hàm `check_model` kiểm tra khoá: mọi khoá trong bảng Fact phải có trong bảng Dim, và khoá trong bảng Dim không được trùng.
+Hai giao diện gọi `modeler.run()` để xây dựng, kiểm tra và xuất mô hình. Nếu khóa trong Fact không có ở bảng Dim tương ứng, hoặc khóa chiều trống hay trùng, ứng dụng hiển thị bảng, cột và lỗi rồi dừng trước khi ghi. Hàm `export` cũng kiểm tra khóa khi gọi trực tiếp. Kết quả hợp lệ gồm 4 CSV và một file Excel `data/model/weather_model.xlsx` có 4 sheet.
+
+#### Trạng thái dùng chung giữa Web và Desktop
+
+Ứng dụng ghi mã đợt, phiên bản sạch và mã băm SHA-256 vào `data/pipeline_state.json`. Thu thập thành công sẽ yêu cầu chạy lại bước 2 và 3. Mỗi lần làm sạch thành công sẽ yêu cầu chạy lại bước 3, kể cả khi số dòng giữ nguyên. Nếu đã có JSON từ phiên bản cũ, bắt đầu từ bước 2 để tạo thông tin phiên bản.
+
+Khi kết quả cũ hoặc chưa xác minh, ứng dụng cho xem kèm cảnh báo và khóa các thao tác xuất tương ứng. Nếu đang mở cả hai giao diện, tải lại trang Web hoặc chuyển lại tab Desktop để thấy trạng thái mới. Sau khi xuất mô hình, bấm **Làm mới (Refresh)** trong Power BI Desktop. Các tệp mở trực tiếp bên ngoài ứng dụng không chịu kiểm soát của các nút này.
 
 ### 4.5. src/powerbi.py: chuẩn bị cho Power BI
 
@@ -356,4 +365,4 @@ App bị "Not Responding" khi đang chạy: có việc lâu đang chạy thẳng
 
 ## 8. Nguồn dữ liệu
 
-Weather data by Open-Meteo.com (https://open-meteo.com/), giấy phép CC BY 4.0. Dữ liệu là dữ liệu tái phân tích ERA5, trễ khoảng 5 ngày so với hiện tại. 
+Weather data by Open-Meteo.com (https://open-meteo.com/), giấy phép CC BY 4.0. Dữ liệu là dữ liệu tái phân tích ERA5, trễ khoảng 5 ngày so với hiện tại.

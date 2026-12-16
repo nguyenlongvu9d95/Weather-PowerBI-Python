@@ -108,6 +108,10 @@ class CollectTab(ctk.CTkFrame):
         def on_done(results):
             ok = sum(r["ok"] for r in results)
             self.write_log(f"Hoàn tất: {ok}/{len(results)} thành phố thành công.")
+            if not ok:
+                self.write_log("Dữ liệu hiện có được giữ nguyên.")
+            elif ok < len(results):
+                self.write_log("Bước 2 chỉ dùng các thành phố vừa tải thành công.")
             self.run_button.configure(state="normal", text=" Thu thập dữ liệu")
             self.refresh()
 
