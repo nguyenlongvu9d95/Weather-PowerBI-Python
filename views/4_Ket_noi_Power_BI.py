@@ -1,10 +1,11 @@
 """Trang 4 - Sinh file và mở PowerBI desktop."""
 import sys
+from functools import partial
 
 import streamlit as st
 
 import config
-from src import modeler, powerbi
+from src import modeler, pipeline_state, powerbi
 
 st.title(" Bước 4 - Kết nối Power BI Desktop")
 
@@ -12,7 +13,14 @@ if not config.MODEL_XLSX.exists():
     st.warning("Chưa có mô hình dữ liệu. Hãy làm **Bước 3** trước.")
     st.stop()
 
-if st.button(" Tạo các file cho Power BI", type="primary"):
+version = pipeline_state.clean_version()
+warning = pipeline_state.model_warning()
+if warning:
+    st.warning(warning)
+else:
+    st.info(pipeline_state.REFRESH)
+
+if st.button(" Tạo các file cho Power BI", type="primary", disabled=bool(warning)) and not warning:
     powerbi.create_pbids()
     powerbi.create_theme()
     powerbi.create_dax_script()
@@ -26,7 +34,7 @@ if not powerbi.PBIDS_FILE.exists():
 st.subheader(" Mở Power BI Desktop với dữ liệu đã kết nối sẵn")
 st.write("Nút dưới đây mở file `.pbids` → Power BI hiện cửa sổ **Bộ điều hướng** với 4 bảng.")
 is_windows = sys.platform == "win32"
-if st.button(" Mở Power BI Desktop", disabled=not is_windows):
+if st.button(" Mở Power BI Desktop", disabled=not is_windows or bool(warning)) and not warning:
     try:
         powerbi.open_in_powerbi(powerbi.PBIDS_FILE)
         st.success("Đã gửi lệnh mở Power BI Desktop, chờ vài giây...")
@@ -42,7 +50,8 @@ def show_file(title, path, language, note):
         st.markdown(note)
         text = path.read_text(encoding="utf-8")
         st.code(text, language=language)
-        st.download_button(f" Tải {path.name}", text.encode("utf-8"), file_name=path.name, key=path.name)
+        st.download_button(f" Tải {path.name}", partial(pipeline_state.download_file, path, version),
+                           file_name=path.name, key=path.name, disabled=bool(warning))
 
 st.subheader(" Các file đã tạo")
 show_file(" weather_model.pbids - thông tin kết nối", powerbi.PBIDS_FILE, "json",

@@ -1,9 +1,12 @@
 """2. Chuẩn bị dữ liệu: đọc JSON thô -> bảng pandas -> làm sạch -> lưu CSV."""
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pandas as pd
 
 import config
+from src import pipeline_state
 
 # Đổi tên cột tiếng Anh của API sang tên tiếng Việt (không dấu) dễ dùng trong Power BI
 RENAME = {
@@ -53,6 +56,8 @@ def clean(df: pd.DataFrame) -> tuple:
     
     # 1. Đổi tên cột
     df = df.rename(columns=RENAME)
+    if "MaThoiTiet" not in df:
+        df["MaThoiTiet"] = None
 
     # 2. Ép kiểu dữ liệu: ngày -> datetime, các cột đo -> số
     df["Ngay"] = pd.to_datetime(df["Ngay"])
@@ -91,7 +96,14 @@ def clean(df: pd.DataFrame) -> tuple:
         lambda s: s.interpolate(limit_direction="both")
     )
     # - Mã thời tiết thiếu -> lấy giá trị ngày trước đó
-    df["MaThoiTiet"] = df.groupby("MaTP")["MaThoiTiet"].ffill().bfill()
+    df["MaThoiTiet"] = df.groupby("MaTP")["MaThoiTiet"].transform(
+        lambda codes: codes.ffill().bfill()
+    )
+    missing = df.loc[df["MaThoiTiet"].isna(), "MaTP"].unique()
+    if len(missing):
+        cities = ", ".join(f"{config.CITY_BY_ID.get(cid, {}).get('name', 'Thành phố')} ({cid})"
+                           for cid in missing)
+        raise ValueError(f"Thiếu toàn bộ mã thời tiết của {cities}. Hãy kiểm tra JSON hoặc thu thập lại.")
     report["gia_tri_thieu_sau"] = {k: int(v) for k, v in df.isna().sum().items() if v > 0}
 
     # 7. Tạo cột mới (feature engineering)
@@ -110,11 +122,15 @@ def clean(df: pd.DataFrame) -> tuple:
 
 def run() -> tuple:
     """Chạy bước 2 và lưu kết quả ra file."""
+    source = pipeline_state.raw_version()
     raw = load_raw()
     df, report = clean(raw)
-    df.to_csv(config.CLEAN_FILE, index=False, encoding="utf-8-sig")
-    with open(config.QUALITY_FILE, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=2)
+    with TemporaryDirectory(dir=config.DATA_DIR, prefix=".clean-") as folder:
+        stage = Path(folder)
+        df.to_csv(stage / config.CLEAN_FILE.name, index=False, encoding="utf-8-sig")
+        with (stage / config.QUALITY_FILE.name).open("w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False, indent=2)
+        pipeline_state.publish_clean(stage, source)
     return df, report
 
 def load_clean() -> pd.DataFrame:

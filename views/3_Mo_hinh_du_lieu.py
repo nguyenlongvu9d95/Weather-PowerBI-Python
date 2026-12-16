@@ -1,15 +1,19 @@
 """Trang 3 - Mô hình hóa dữ liệu theo lược đồ sao và xem nhanh ."""
+from functools import partial
+
 import plotly.express as px
 import streamlit as st
 
 import config
-from src import cleaner, modeler
+from src import modeler, pipeline_state
 
 st.title(" Bước 3 - Mô hình dữ liệu (lược đồ sao)")
 
+current = pipeline_state.clean_version()
 if not config.CLEAN_FILE.exists():
     st.warning("Chưa có dữ liệu sạch. Hãy làm **Bước 2** trước.")
-    st.stop()
+elif not current:
+    st.warning(pipeline_state.STALE_CLEAN)
 
 # Sơ đồ lược đồ sao
 st.graphviz_chart(
@@ -27,17 +31,28 @@ digraph {
 """
 )
 
-if st.button(" Xây dựng mô hình & xuất file", type="primary"):
-    tables = modeler.build_model(cleaner.load_clean())
-    for message in modeler.check_model(tables):
-        st.write(message)
-    files = modeler.export(tables)
-    st.success("Đã xuất: " + ", ".join(f.name for f in files))
+if st.button(" Xây dựng mô hình & xuất file", type="primary", disabled=not current):
+    try:
+        messages, files = modeler.run()
+    except (OSError, ValueError, KeyError) as error:
+        st.error(f"Không thể xuất mô hình. {error}")
+    else:
+        for message in messages:
+            st.write(message)
+        st.success("Đã xuất: " + ", ".join(f.name for f in files))
+        st.info(pipeline_state.REFRESH)
 
 if not config.MODEL_XLSX.exists():
     st.stop()
 
-tables = modeler.load_model()
+warning = pipeline_state.model_warning()
+if warning:
+    st.warning("Đang xem mô hình cũ. " + warning)
+try:
+    tables = modeler.load_model()
+except (OSError, ValueError) as error:
+    st.error(f"Không đọc được mô hình. Hãy tạo lại ở bước 3. {error}")
+    st.stop()
 
 # Xem từng bảng
 st.subheader("Các bảng trong mô hình")
@@ -46,8 +61,13 @@ for tab, (name, df) in zip(tabs, tables.items()):
     with tab:
         st.dataframe(df.head(200), hide_index=True, height=300)
 
-with open(config.MODEL_XLSX, "rb") as f:
-    st.download_button(" Tải file Excel mô hình", f, file_name=config.MODEL_XLSX.name)
+if not warning:
+    st.download_button(
+        " Tải file Excel mô hình",
+        partial(pipeline_state.download_file, config.MODEL_XLSX, current),
+        file_name=config.MODEL_XLSX.name,
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 # Xem nhanh bằng biểu đồ
 st.subheader("Xem nhanh dữ liệu bằng các biểu đồ")

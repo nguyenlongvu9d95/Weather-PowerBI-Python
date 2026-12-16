@@ -1,17 +1,18 @@
 """Trang 2  Chuẩn bị (làm sạch) dữ liệu bằng pandas."""
 import json
+from functools import partial
 
 import pandas as pd
 import streamlit as st
 
 import config
-from src import cleaner
+from src import cleaner, pipeline_state
 
 st.title(" Bước 2 - Chuẩn bị dữ liệu")
 
-if not list(config.RAW_DIR.glob("*.json")):
+has_raw = any(config.RAW_DIR.glob("*.json"))
+if not has_raw:
     st.warning("Chưa có dữ liệu thô. Hãy làm **Bước 1 - Thu thập** trước.")
-    st.stop()
 
 st.markdown(
     """
@@ -19,22 +20,33 @@ Các bước làm sạch được thực hiện:
 1. Ghép JSON của các thành phố thành một bảng, đổi tên cột sang tiếng Việt
 2. Ép kiểu dữ liệu (ngày, số), đổi thời gian nắng từ **giây → giờ**
 3. Xoá dòng trùng lặp, loại giá trị ngoài khoảng hợp lý
-4. Điền giá trị thiếu (mưa → 0, các cột khác → nội suy theo thời gian)
+4. Điền giá trị thiếu trong từng thành phố (mưa → 0, mã thời tiết → mã gần nhất trước đó hoặc mã kế tiếp nếu thiếu ở đầu chuỗi, các số đo khác → nội suy)
 5. Tạo cột mới: **BienDoNhiet**, **NgayMua**
 """
 )
 
-if st.button(" Làm sạch dữ liệu", type="primary"):
-    with st.spinner("Đang xử lý..."):
-        cleaner.run()
-    st.success("Đã làm sạch và lưu file " + config.CLEAN_FILE.name)
+if st.button(" Làm sạch dữ liệu", type="primary", disabled=not has_raw):
+    try:
+        with st.spinner("Đang xử lý..."):
+            cleaner.run()
+    except (OSError, ValueError, KeyError) as error:
+        st.error(f"Không thể làm sạch dữ liệu. {error}")
+    else:
+        st.success("Đã làm sạch và lưu file " + config.CLEAN_FILE.name)
 
-if not config.CLEAN_FILE.exists():
+if not config.CLEAN_FILE.exists() or not config.QUALITY_FILE.exists():
     st.stop()
 
-with open(config.QUALITY_FILE, encoding="utf-8") as f:
-    report = json.load(f)
-df = cleaner.load_clean()
+version = pipeline_state.clean_version()
+if not version:
+    st.warning(pipeline_state.STALE_CLEAN)
+try:
+    with open(config.QUALITY_FILE, encoding="utf-8") as f:
+        report = json.load(f)
+    df = cleaner.load_clean()
+except (OSError, ValueError) as error:
+    st.error(f"Không đọc được dữ liệu sạch. Hãy chạy lại bước 2. {error}")
+    st.stop()
 
 st.subheader("Báo cáo chất lượng dữ liệu")
 c1, c2, c3, c4 = st.columns(4)
@@ -73,7 +85,8 @@ with tab3:
 
 st.download_button(
     "Tải file CSV đã làm sạch",
-    data=df.to_csv(index=False).encode("utf-8-sig"),
+    data=partial(pipeline_state.download_file, config.CLEAN_FILE, version),
     file_name="weather_clean.csv",
     mime="text/csv",
+    disabled=not version or version != pipeline_state.clean_version(),
 )

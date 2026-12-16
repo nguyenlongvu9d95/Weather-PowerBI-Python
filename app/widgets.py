@@ -28,9 +28,13 @@ class DataTable(ctk.CTkFrame):
         self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(0, weight=1)
 
+    def clear(self):
+        self.tree.delete(*self.tree.get_children())
+        self.tree["columns"] = ()
+
     def show(self, df, max_rows=500):
         """Hiển thị tối đa max_rows dòng đầu của dataframe"""
-        self.tree.delete(*self.tree.get_children()) # xóa dữ liệu cũ
+        self.clear()
         columns = [str(c) for c in df.columns]
         self.tree["columns"] = columns
         for col in columns:
@@ -103,6 +107,10 @@ class ChartFrame(ctk.CTkFrame):
         """Xoá biểu đồ cũ, trả về trục (axes) mới để vẽ."""
         self.figure.clear()
         return self.figure.add_subplot(111)
+
+    def clear(self):
+        self.figure.clear()
+        self.canvas.draw()
 
     def draw(self):
         self.figure.tight_layout()

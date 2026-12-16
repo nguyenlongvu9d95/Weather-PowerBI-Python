@@ -6,7 +6,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 import config
-from src import modeler, powerbi
+from src import modeler, pipeline_state, powerbi
 from app.widgets import set_textbox
 
 # tên hiển thị -> (đường dẫn file, hướng dẫn dùng trong Power BI)
@@ -25,12 +25,13 @@ class PowerBITab(ctk.CTkFrame):
 
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.grid(row=0, column=0, sticky="ew")
-        ctk.CTkButton(top, text=" Tạo các file cho Power BI", height=36, command=self.create_files).pack(side="left")
+        self.create_button = ctk.CTkButton(top, text=" Tạo các file cho Power BI", height=36, command=self.create_files)
+        self.create_button.pack(side="left")
         self.open_button = ctk.CTkButton(top, text=" Mở Power BI Desktop", height=36, command=self.open_powerbi)
         self.open_button.pack(side="left", padx=8)
         ctk.CTkButton(top, text=" Mở thư mục powerbi", height=36, fg_color="gray", command=self.open_folder).pack(side="left")
-        if sys.platform != "win32":
-            self.open_button.configure(state="disabled")
+        self.notice = ctk.CTkLabel(top, text="", wraplength=460)
+        self.notice.pack(side="left", padx=10)
 
         self.switch = ctk.CTkSegmentedButton(self, values=list(FILES), command=self.show_file)
         self.switch.grid(row=1, column=0, sticky="w", pady=(14, 4))
@@ -39,7 +40,8 @@ class PowerBITab(ctk.CTkFrame):
         bar.grid(row=2, column=0, sticky="ew")
         self.hint = ctk.CTkLabel(bar, text="Bấm 'Tạo các file cho Power BI' để bắt đầu.")
         self.hint.pack(side="left")
-        ctk.CTkButton(bar, text=" Sao chép nội dung", width=150, command=self.copy_text).pack(side="right")
+        self.copy_button = ctk.CTkButton(bar, text=" Sao chép nội dung", width=150, command=self.copy_text)
+        self.copy_button.pack(side="right")
 
         self.textbox = ctk.CTkTextbox(self, font=ctk.CTkFont(family="Consolas", size=13), wrap="none")
         self.textbox.grid(row=3, column=0, sticky="nsew", pady=(6, 0))
@@ -48,6 +50,8 @@ class PowerBITab(ctk.CTkFrame):
         if not config.MODEL_XLSX.exists():
             messagebox.showwarning("Chưa có mô hình", "Hãy xây dựng mô hình ở tab 3 trước.")
             return
+        if not self.check_current():
+            return
         powerbi.create_pbids()
         powerbi.create_theme()
         powerbi.create_dax_script()
@@ -55,7 +59,16 @@ class PowerBITab(ctk.CTkFrame):
         self.refresh()
         messagebox.showinfo("Hoàn tất", f"Đã tạo các file trong:\n{config.POWERBI_DIR}")
 
+    def check_current(self):
+        warning = pipeline_state.model_warning()
+        self.notice.configure(text=warning or pipeline_state.REFRESH)
+        self.create_button.configure(state="disabled" if warning else "normal")
+        self.copy_button.configure(state="disabled" if warning else "normal")
+        self.open_button.configure(state="disabled" if warning or sys.platform != "win32" else "normal")
+        return not warning
+
     def refresh(self):
+        self.check_current()
         if powerbi.PBIDS_FILE.exists():
             name = self.switch.get() or "File .pbids"
             self.switch.set(name)
@@ -69,6 +82,8 @@ class PowerBITab(ctk.CTkFrame):
         set_textbox(self.textbox, path.read_text(encoding="utf-8"))
 
     def copy_text(self):
+        if not self.check_current():
+            return
         text = self.textbox.get("1.0", "end").strip()
         if text:
             self.clipboard_clear()
@@ -76,6 +91,8 @@ class PowerBITab(ctk.CTkFrame):
             self.hint.configure(text="Đã sao chép - dán vào Power BI bằng Ctrl+V")
 
     def open_powerbi(self):
+        if not self.check_current():
+            return
         if not powerbi.PBIDS_FILE.exists():
             messagebox.showwarning("Chưa có file", "Hãy bấm 'Tạo các file cho Power BI' trước.")
             return

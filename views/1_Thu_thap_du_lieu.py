@@ -39,12 +39,18 @@ if st.button(" Thu thập dữ liệu", type="primary", disabled=not city_ids):
         progress.progress(done / len(city_ids), text=f"Đã xong {done}/{len(city_ids)} thành phố")
         log.code("\n".join(messages))
 
-    results = collector.collect(city_ids, start, end, on_progress=update)
+    try:
+        results = collector.collect(city_ids, start, end, on_progress=update)
+    except OSError as error:
+        st.error(f"Không thể lưu đợt mới. Hãy kiểm tra quyền ghi và thử lại. {error}")
+        st.stop()
     ok = sum(r["ok"] for r in results)
     if ok == len(results):
         st.success(f"Thu thập xong {ok} thành phố. Sang **Bước 2** để làm sạch dữ liệu.")
+    elif ok:
+        st.warning(f"Thành công {ok}/{len(results)} thành phố. Bước 2 chỉ dùng các thành phố vừa tải thành công.")
     else:
-        st.warning(f"Thành công {ok}/{len(results)} thành phố. Xem lỗi trong bảng dưới.")
+        st.error(f"Thành công 0/{len(results)} thành phố. Dữ liệu hiện có được giữ nguyên.")
     st.dataframe(pd.DataFrame(results), hide_index=True)
 
 st.divider()

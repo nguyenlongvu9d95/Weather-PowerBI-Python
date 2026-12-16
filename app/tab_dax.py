@@ -64,12 +64,22 @@ class DaxTab(ctk.CTkFrame):
         self.query_box.delete("1.0", tk.END)
         self.query_box.insert("1.0", pbi_query.SAMPLE_QUERIES[name])
 
+    def clear_result(self):
+        self.result = None
+        self.table.clear()
+        self.chart.clear()
+        self.value_menu.configure(values=[], state="disabled")
+        self.value_menu.set("(không có biểu đồ)")
+
     def run_query(self):
+        self.clear_result()
         port_text = self.port_entry.get().strip()
         if not port_text.isdigit():
+            self.status.configure(text="Thiếu cổng truy vấn")
             messagebox.showwarning("Thiếu cổng", "Bấm 'Tìm Power BI đang mở' hoặc nhập số cổng.")
             return
         query = self.query_box.get("1.0", tk.END)
+        self.status.configure(text="Đang truy vấn...")
         self.run_button.configure(state="disabled", text="Đang chạy...")
 
         def on_done(df):
@@ -78,12 +88,13 @@ class DaxTab(ctk.CTkFrame):
             self.status.configure(text=f"Nhận được {len(df)} dòng, {len(df.columns)} cột")
             self.table.show(df)
             numbers = list(df.select_dtypes(include="number").columns)
-            if numbers:
-                self.value_menu.configure(values=numbers)
+            if not df.empty and numbers and len(df.select_dtypes(exclude="number").columns):
+                self.value_menu.configure(values=numbers, state="normal")
                 self.value_menu.set(numbers[0])
                 self.draw_chart(numbers[0])
 
         def on_error(error):
+            self.status.configure(text="Truy vấn thất bại")
             self.run_button.configure(state="normal", text=" Chạy truy vấn")
             messagebox.showerror("Lỗi truy vấn", str(error))
 

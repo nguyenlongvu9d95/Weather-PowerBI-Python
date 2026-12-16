@@ -1,7 +1,12 @@
 """3. Mô hình hóa: tách bảng sạch thành lược đồ sao (1 bảng Fact + 3 bảng Dim)."""
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import pandas as pd
 
 import config
+from src import cleaner, pipeline_state
 
 MONTH_NAMES = {i: f"Tháng {i}" for i in range(1, 13)}
 WEEKDAY_NAMES = {0: "Thứ 2", 1: "Thứ 3", 2: "Thứ 4", 3: "Thứ 5", 4: "Thứ 6", 5: "Thứ 7", 6: "Chủ nhật"}
@@ -38,6 +43,8 @@ def build_dim_city(df: pd.DataFrame) -> pd.DataFrame:
     elevation = df.groupby("MaTP")["DoCao"].first()
     rows = []
     for city_id in sorted(df["MaTP"].unique()):
+        if city_id not in config.CITY_BY_ID:
+            raise ValueError(f"MaTP không có trong Dim_ThanhPho: {city_id}")
         c = config.CITY_BY_ID[city_id]
         rows.append({
             "MaTP": city_id,
@@ -73,21 +80,36 @@ def build_model(df: pd.DataFrame) -> dict:
         "Dim_ThoiTiet": build_dim_weather(),
     }
 
-def export(tables: dict) -> list:
+def export(tables: dict, *, source=None) -> list:
     """Xuất mỗi bảng ra 1 file CSV và gộp tất cả vào 1 file Excel (mỗi bảng 1 sheet)."""
-    files = []
-    for name, table in tables.items():
-        path = config.MODEL_DIR / f"{name}.csv"
-        table.to_csv(path, index=False, encoding="utf-8-sig")
-        files.append(path)
-
-    with pd.ExcelWriter(config.MODEL_XLSX, engine="openpyxl") as writer:
-        for name, table in tables.items():
-            table.to_excel(writer, sheet_name=name, index=False)
+    validate_model(tables).require_valid()
+    files = [config.MODEL_DIR / f"{name}.csv" for name in pipeline_state.TABLES]
     files.append(config.MODEL_XLSX)
+    with TemporaryDirectory(dir=config.DATA_DIR, prefix=".model-") as folder:
+        stage = Path(folder)
+        with pd.ExcelWriter(stage / config.MODEL_XLSX.name, engine="openpyxl") as writer:
+            for name in pipeline_state.TABLES:
+                table = tables[name]
+                table.to_csv(stage / f"{name}.csv", index=False, encoding="utf-8-sig")
+                table.to_excel(writer, sheet_name=name, index=False)
+        pipeline_state.publish_model(stage, files, source)
     return files
 
-def check_model(tables: dict) -> list:
+@dataclass
+class Validation:
+    errors: list[str]
+    messages: list[str]
+
+    @property
+    def valid(self):
+        return not self.errors
+
+    def require_valid(self):
+        if not self.valid:
+            raise ValueError("\n".join(self.errors))
+
+
+def validate_model(tables: dict) -> Validation:
     """Kiểm tra tính toàn vẹn: mọi khoá trong Fact phải có trong bảng Dim tương ứng."""
     fact = tables["Fact_ThoiTiet"]
     checks = [
@@ -95,28 +117,44 @@ def check_model(tables: dict) -> list:
         ("MaTP", "Dim_ThanhPho"),
         ("MaThoiTiet", "Dim_ThoiTiet"),
     ]
-    messages = []
+    result = Validation([], [])
     for key, dim_name in checks:
-        dim_keys = set(tables[dim_name][key])
-        missing = set(fact[key]) - dim_keys
-        unique_ok = tables[dim_name][key].is_unique
-        if missing:
-            messages.append(f"Error {key}: {len(missing)} giá trị trong Fact không có trong {dim_name}: {sorted(missing)[:5]}")
-        else:
-            messages.append(f"Success! {key}: khớp hoàn toàn với {dim_name}")
-        if not unique_ok:
-            messages.append(f"Error! {key} trong {dim_name} bị trùng - quan hệ 1-nhiều sẽ lỗi")
-    return messages
+        keys = tables[dim_name][key]
+        missing = fact.loc[~fact[key].isin(keys.dropna()), key].drop_duplicates()
+        duplicates = keys[keys.duplicated()].drop_duplicates()
+        if not missing.empty:
+            result.errors.append(f"Error {key}: {len(missing)} giá trị trong Fact không có trong {dim_name}: {missing.head().tolist()}")
+        if not duplicates.empty:
+            result.errors.append(f"Error! {key} trong {dim_name} bị trùng: {duplicates.head().tolist()}")
+        if keys.isna().any():
+            result.errors.append(f"Error! {key} trong {dim_name} có giá trị trống.")
+        if missing.empty and duplicates.empty and not keys.isna().any():
+            result.messages.append(f"Success! {key}: khớp hoàn toàn với {dim_name}")
+    return result
+
+
+def check_model(tables: dict) -> list:
+    result = validate_model(tables)
+    return result.errors + result.messages
+
+
+def run():
+    """Chỉ xuất mô hình đã kiểm tra từ phiên bản sạch hiện hành."""
+    source = pipeline_state.clean_version()
+    if not source:
+        raise ValueError(pipeline_state.STALE_CLEAN)
+    tables = build_model(cleaner.load_clean())
+    result = validate_model(tables)
+    result.require_valid()
+    return result.messages, export(tables, source=source)
 
 def load_model() -> dict:
     """Đọc lại các bảng mô hình đã xuất (CSV)."""
-    names = ["Fact_ThoiTiet", "Dim_Ngay", "Dim_ThanhPho", "Dim_ThoiTiet"]
-    return {n: pd.read_csv(config.MODEL_DIR / f"{n}.csv") for n in names}
+    return {n: pd.read_csv(config.MODEL_DIR / f"{n}.csv") for n in pipeline_state.TABLES}
 
 if __name__ == "__main__":
-    from src import cleaner
-    model = build_model(cleaner.load_clean())
-    for line in check_model(model):
+    messages, files = run()
+    for line in messages:
         print(line)
-    for f in export(model):
+    for f in files:
         print("Đã ghi:", f)

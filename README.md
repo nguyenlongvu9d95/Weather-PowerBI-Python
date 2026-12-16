@@ -43,6 +43,7 @@ src/                Xử lý dữ liệu (dùng chung)
   collector.py        Bước 1: thu thập
   cleaner.py          Bước 2: làm sạch
   modeler.py          Bước 3: lược đồ sao
+  pipeline_state.py   Theo dõi phiên bản, kiểm tra và lưu kết quả từng bước
   powerbi.py          Bước 4: sinh file cho Power BI
   pbi_query.py        Bước 5: truy vấn DAX
 views/              Các trang của bản web
@@ -75,6 +76,17 @@ python -m app.tab_collect   # chạy thử riêng một tab của bản app
 ```
 
 Làm lần lượt 5 bước theo thứ tự trên giao diện. Sửa code hay cấu hình ở bước nào thì chạy lại từ bước đó trở về sau.
+
+### Khi đã có dữ liệu
+
+- Nếu đã có JSON trong `data/raw/` nhưng chưa có `data/pipeline_state.json`, hãy chạy **bước 2 rồi bước 3**. Không cần thu thập lại.
+- Nếu tải thất bại toàn bộ, ứng dụng giữ đợt hiện hành. Nếu chỉ tải được một phần, bước 2 chỉ dùng những thành phố vừa tải thành công. Bản JSON trước đó nằm trong `data/raw_previous/`.
+- Web và Desktop cho xem kết quả cũ kèm cảnh báo. Để xuất CSV, hãy làm sạch lại. Để xuất mô hình và mở Power BI từ ứng dụng, hãy xây dựng lại mô hình từ dữ liệu sạch hiện hành.
+- Web dùng Streamlit 1.68 trở lên để kiểm tra lại phiên bản khi bấm tải. Nếu một giao diện khác vừa thay dữ liệu, hãy tải lại trang hoặc chuyển lại tab để xem trạng thái mới.
+
+### Kiểm thử hồi quy
+
+Nếu có bộ kiểm thử cục bộ trong `tests/`, chạy `python -m unittest discover -s tests -v` từ môi trường ảo của dự án. Bộ kiểm thử dùng thư mục tạm, giả lập API và DAX. Các ca giao diện Desktop cần môi trường có Tk.
 
 ## Power BI
 

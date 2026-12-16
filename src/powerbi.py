@@ -20,8 +20,10 @@ DAX_FILE = config.POWERBI_DIR / "measures.dax"
 M_FILE = config.POWERBI_DIR / "power_query.m"
 
 # File nguồn dữ liệu .pbids
-def create_pbids(data_file: Path = config.MODEL_XLSX) -> Path:
+def create_pbids(data_file: Path | None = None) -> Path:
     """Tạo file .pbids: nhấp đúp file này sẽ mở Power BI Desktop và kết nối sẵn tới file Excel."""
+    if data_file is None:
+        data_file = config.MODEL_XLSX
     pbids = {
         "version": "0.1",
         "connections": [
