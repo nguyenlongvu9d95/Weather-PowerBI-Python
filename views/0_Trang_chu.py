@@ -4,11 +4,6 @@ import streamlit as st
 import config
 
 st.title(" Phân tích dữ liệu thời tiết Việt Nam với Python & Power BI")
-st.write(
-    "Ứng dụng thu thập dữ liệu thời tiết lịch sử của các thành phố Việt Nam từ "
-    "**Open-Meteo API**, làm sạch và mô hình hoá dữ liệu bằng **pandas**, sau đó "
-    "kết nối với **Power BI Desktop** để xử lý, trực quan hoá và xây dựng dashboard."
-)
 
 st.subheader("Quy trình")
 steps = [

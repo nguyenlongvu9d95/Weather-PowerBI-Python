@@ -1,8 +1,3 @@
-"""Chạy web - chạy bằng lệnh:  streamlit run run_web.py
-
-Cấu hình trang và khai báo menu điều hướng.
-Nội dung của từng trang nằm trong thư mục views/.
-"""
 import streamlit as st
 
 st.set_page_config(page_title="Phân tích thời tiết các thành phố lớn ở Việt Nam với Power BI", layout="wide")

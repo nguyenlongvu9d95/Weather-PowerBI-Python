@@ -3,7 +3,6 @@
 Khi mở một file .pbix, Power BI Desktop chạy ngầm một máy chủ Analysis Services trên
 máy (localhost:<cổng>). Python kết nối tới máy chủ đó qua thư viện ADOMD.NET của
 Microsoft (gọi từ Python nhờ gói pythonnet) để chạy truy vấn DAX và nhận kết quả.
-Chỉ hoạt động trên Windows.
 """
 import os
 import re

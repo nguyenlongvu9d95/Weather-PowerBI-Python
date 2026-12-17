@@ -14,17 +14,6 @@ has_raw = any(config.RAW_DIR.glob("*.json"))
 if not has_raw:
     st.warning("Chưa có dữ liệu thô. Hãy làm **Bước 1 - Thu thập** trước.")
 
-st.markdown(
-    """
-Các bước làm sạch được thực hiện:
-1. Ghép JSON của các thành phố thành một bảng, đổi tên cột sang tiếng Việt
-2. Ép kiểu dữ liệu (ngày, số), đổi thời gian nắng từ **giây → giờ**
-3. Xoá dòng trùng lặp, loại giá trị ngoài khoảng hợp lý
-4. Điền giá trị thiếu trong từng thành phố (mưa → 0, mã thời tiết → mã gần nhất trước đó hoặc mã kế tiếp nếu thiếu ở đầu chuỗi, các số đo khác → nội suy)
-5. Tạo cột mới: **BienDoNhiet**, **NgayMua**
-"""
-)
-
 if st.button(" Làm sạch dữ liệu", type="primary", disabled=not has_raw):
     try:
         with st.spinner("Đang xử lý..."):

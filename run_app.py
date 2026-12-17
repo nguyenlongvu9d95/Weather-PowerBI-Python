@@ -1,4 +1,3 @@
-"""Chạy App - chạy bằng lệnh:  python run_app.py"""
 import customtkinter as ctk
 
 from app.tab_clean import CleanTab
